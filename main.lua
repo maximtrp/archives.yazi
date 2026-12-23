@@ -370,9 +370,12 @@ local function build_tar_command_with_compression(compression_tool, flags, archi
 	if not is_command_available("tar") then
 		return nil
 	end
+	-- The compressor is chosen via --use-compress-program, so the -z/-j/-J flags from
+	-- the format table must not be passed as well: GNU tar aborts with "Conflicting
+	-- compression options" when they name a different program (e.g. -z with pigz).
 	return build_cmd_array(
 		"tar",
-		unpack(flags),
+		"-cf",
 		archive_name,
 		"--use-compress-program",
 		compression_tool,
