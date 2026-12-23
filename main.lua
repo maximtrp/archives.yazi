@@ -689,7 +689,33 @@ local function compress_selected_files(archive_name, files)
 	end
 end
 
-local function extract_selected_files(files, output_dir)
+-- Subfolder extraction (opt-in via --subfolder): extract into a folder named after the archive
+local function archive_folder_name(archive_path)
+	local name = archive_path:match("[^/]+$") or archive_path
+	local stripped = name:gsub("%.[Tt][Aa][Rr]%.%w+$", "")
+	if stripped == name then
+		stripped = name:gsub("%.%w+$", "")
+	end
+	if stripped == "" then
+		stripped = name
+	end
+	return stripped
+end
+
+-- Single-file compressions (.gz, .xz, ...) are decompressed in place by their tools,
+-- so a subfolder makes no sense for them (but it does for .tar.gz etc.)
+local function wants_subfolder(archive_path)
+	local _, format_config = find_archive_format(archive_path, FORMATS)
+	if not format_config then
+		return false
+	end
+	if format_config.single_file and not is_compressed_tar_archive(archive_path) then
+		return false
+	end
+	return true
+end
+
+local function extract_selected_files(files, output_dir, subfolder)
 	ya.dbg("extract_selected_files: starting extraction" .. (output_dir and (" to " .. output_dir) or ""))
 	local is_valid, error_msg = validate_files(files)
 	if not is_valid then
@@ -719,16 +745,37 @@ local function extract_selected_files(files, output_dir)
 			goto continue
 		end
 
-		local success, err = execute_command_safely(cmd, current_dir)
+		-- With --subfolder (and no explicit output directory) extract into a folder named
+		-- after the archive. The extraction command runs with this folder as working
+		-- directory, so tools without an output option (tar, ...) behave like unzip/7z.
+		local run_dir = current_dir
+		local created_dir = nil
+		if subfolder and not output_dir and wants_subfolder(file) then
+			local folder = current_dir:gsub("/+$", "") .. "/" .. archive_folder_name(file)
+			local mk_ok = execute_command_safely({ "mkdir", "-p", "--", folder }, nil)
+			if mk_ok then
+				run_dir = folder
+				created_dir = folder
+				ya.dbg("extract_selected_files: extracting into subfolder " .. folder)
+			else
+				ya.dbg("extract_selected_files: could not create " .. folder .. ", using current directory")
+			end
+		end
+
+		local success, err = execute_command_safely(cmd, run_dir)
 
 		if success then
 			ya.dbg("extract_selected_files: extraction successful for " .. file)
 			ya.notify({
 				title = "Archives",
-				content = "Extracted successfully",
+				content = created_dir and ("Extracted to " .. created_dir:match("[^/]+$") .. "/") or "Extracted successfully",
 				timeout = 5,
 			})
 		else
+			if created_dir then
+				-- rmdir only removes the folder if it is empty, so existing content is never touched
+				execute_command_safely({ "rmdir", "--", created_dir }, nil)
+			end
 			ya.dbg("extract_selected_files: extraction failed for " .. file .. ": " .. err)
 			ya.notify({
 				title = "Archives",
@@ -787,7 +834,7 @@ end
 local function handle_extract_command(args)
 	local files = get_selected_files()
 	local output_dir = args[2]
-	extract_selected_files(files, output_dir)
+	extract_selected_files(files, output_dir, args.subfolder)
 end
 
 -- Plugin entry point

@@ -118,6 +118,9 @@ That's it! You're ready to go! 🎉
 
 # Extract with verbose output
 :plugin archives -- extract -v
+
+# Extract into a subfolder named after the archive (e.g. foo.tar.gz -> ./foo/)
+:plugin archives -- extract --subfolder
 ```
 
 ### Supported Workflows
